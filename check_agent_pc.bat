@@ -36,8 +36,10 @@ Section 'Scheduled tasks (not from Microsoft)' (Get-ScheduledTask | Where-Object
     ForEach-Object { "$($_.TaskName) | $($_.Actions.Execute) $($_.Actions.Arguments)" })
 Section 'Programs that start with Windows' (Get-CimInstance Win32_StartupCommand | ForEach-Object { "$($_.Name) | $($_.Command)" })
 
-$browsers = "$env:LOCALAPPDATA\Google\Chrome\User Data", "$env:LOCALAPPDATA\Microsoft\Edge\User Data", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data"
-$profiles = $browsers | ForEach-Object { Get-ChildItem $_ -Directory | Where-Object { $_.Name -match '^(Default|Profile \d+)$' } }
+$browsers = "$env:LOCALAPPDATA\Google\Chrome\User Data", "$env:LOCALAPPDATA\Microsoft\Edge\User Data", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data", "$env:LOCALAPPDATA\AVAST Software\Browser\User Data", "$env:APPDATA\Opera Software\Opera Stable", "$env:APPDATA\Opera Software\Opera GX Stable"
+$profiles = @($browsers | ForEach-Object { Get-ChildItem $_ -Directory | Where-Object { $_.Name -match '^(Default|Profile \d+)$' } })
+# Opera can also keep its profile in the top folder itself.
+$profiles += @(Get-Item ($browsers -match 'Opera'))
 
 Section 'Browser extensions' ($profiles | ForEach-Object {
     $p = $_
@@ -74,7 +76,16 @@ Section 'Script files that mention the dialer' ($folders | ForEach-Object {
 Section 'Typed PowerShell commands that mention bot tools' (Get-Content (Get-PSReadLineOption).HistorySavePath |
     Where-Object { $_ -match "$tools|$traces" })
 
+# BlueStacks (Android emulator) can record clicks and replay them.
+Section 'BlueStacks macros (recorded clicks)' (Get-ChildItem "$env:ProgramData\BlueStacks*\Engine\UserData\InputMapper\UserScripts" -Recurse -File |
+    ForEach-Object { "$($_.Name) | created $($_.CreationTime) | changed $($_.LastWriteTime)" })
+
 # Who connected to this PC with AnyDesk, and when. Your own sessions show here too.
-Section 'Incoming AnyDesk connections' (Get-Content "$env:ProgramData\AnyDesk\connection_trace.txt", "$env:APPDATA\AnyDesk\connection_trace.txt" | Where-Object { $_ -match 'Incoming' })
+$logs = @(Get-Item "$env:ProgramData\AnyDesk\connection_trace.txt", "$env:APPDATA\AnyDesk\connection_trace.txt")
+$incoming = if (-not $logs) { 'AnyDesk connection log not found' } else {
+    # The log is two-byte text; dropping the empty bytes makes it searchable.
+    (Get-Content -LiteralPath $logs.FullName) -replace "`0", '' | Where-Object { $_ -match 'Incoming' }
+}
+Section 'Incoming AnyDesk connections' $incoming
 
 Write-Host "Done. Report saved to: $report"
